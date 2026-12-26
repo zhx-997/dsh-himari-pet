@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>日鞠 · 面捕工作台</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/live.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<defs>
+<symbol viewBox="0 0 24 24" id="i-camera"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 5.5-3v10L16 14"/></symbol>
+<symbol viewBox="0 0 24 24" id="i-center"><path d="M9 3H4a1 1 0 0 0-1 1v5m12-6h5a1 1 0 0 1 1 1v5M3 15v5a1 1 0 0 0 1 1h5m6 0h5a1 1 0 0 0 1-1v-5"/><circle cx="12" cy="12" r="4"/></symbol>
+<symbol viewBox="0 0 24 24" id="i-play"><path d="M6 4.9q0-2 2-.8l12 7q1.3.9 0 1.8l-12 7q-2 1.2-2-.8Z"/></symbol>
+<symbol viewBox="0 0 24 24" id="i-copy"><rect x="8" y="8" width="13" height="13" rx="2.5"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></symbol>
+<symbol viewBox="0 0 24 24" id="i-screen"><rect x="2" y="3.5" width="20" height="14" rx="3"/><path d="M12 18v3m-5 0h10"/></symbol>
+<symbol viewBox="0 0 24 24" id="i-shield"><path d="m12 2 8.5 3v6c0 4.4-3.9 8.7-8.5 11-4.6-2.3-8.5-6.6-8.5-11V5Z"/><path d="m8.5 11.5 2.5 2.7 4.5-4.9"/></symbol>
+</defs>
+</svg>
+<div class="app">
+<header>
+  <div class="brand">
+  <svg viewBox="0 0 42 42" height="42" width="42" fill="none" aria-hidden="true"><g stroke-width="1.5" stroke="#c8beff">
+  <ellipse cx="21" cy="21" rx="7" ry="20" transform="rotate(45 21 21)"/>
+  <ellipse cx="21" cy="21" rx="7" ry="20" transform="rotate(-45 21 21)"/>
+  <ellipse cx="21" cy="21" rx="20" ry="7"/></g><path d="m21 14 2.6 4.6L28 21l-4.4 2.4L21 28l-2.6-4.6L14 21l4.4-2.4Z" fill="#91efe2"/></svg>
+   <h1>HIMARI <span>LIVE</span></h1><i></i><b>面捕工作台</b>
+  </div>
+  <div class="privacy"><svg class="icon"><use href="#i-shield"/></svg>本机识别<span> · </span>不录制</div>
+</header>
+<main>
+<section class="preview">
+  <div id="stage">
+    <div class="ring one"></div><div class="ring two"></div>
+    <div class="art"><img id="still" src="assets/Himari.png" alt="" hidden><canvas id="model" hidden></canvas><canvas id="chibi" hidden></canvas></div>
+    <div class="stage-top">
+      <span class="badge" id="track" data-state="idle" role="status"><i></i><span id="trackText">摄像头已关闭</span></span>
+      <span class="fps" id="fps">— FPS</span>
+    </div>
+    <div class="stage-bottom"><strong>明星日鞠</strong><span>临战</span></div>
+  </div>
+  <div class="meters">
+    <div>左眼<span><i id="leftEye"></i></span></div>
+    <div>右眼<span><i id="rightEye"></i></span></div>
+    <div>嘴型<span><i id="talk"></i></span></div>
+    <div>微笑<span><i id="happy"></i></span></div>
+  </div>
+  <section class="display-options" id="desktopRow" hidden>
+    <div class="row">
+      <label class="desktop"><svg class="icon"><use href="#i-screen"/></svg>桌面悬浮窗<input type="checkbox" id="overlay" role="switch" disabled><span></span></label>
+      <label class="size">大小<select id="windowSize" aria-label="悬浮窗大小">
+        <option value="50">50%</option><option value="75">75%</option>
+        <option value="100" selected>100%</option><option value="125">125%</option>
+        <option value="150">150%</option>
+      </select></label>
+      <button id="corner" disabled>回到右下角</button>
+    </div>
+    <p>左键拖动角色，右键可换模型、调大小或关闭面捕。</p>
+  </section>
+</section>
+<aside>
+  <section class="card capture">
+    <div class="skins" role="group" aria-label="选择面捕模型">
+      <button data-skin="chibi" aria-pressed="true" disabled>3D 小日鞠</button>
+      <button data-skin="portrait" aria-pressed="false" disabled>大日鞠</button>
+    </div>
+    <div class="row"><h2>面部捕捉</h2><span class="label" id="backend">本地模式</span></div>
+    <select id="device" aria-label="选择摄像头"><option value="">默认摄像头</option></select>
+    <button id="start" class="primary" disabled><svg class="icon"><use href="#i-camera"/></svg><span id="startLabel">开启面捕</span></button>
+    <div class="actions">
+      <button id="center" disabled><svg class="icon"><use href="#i-center"/></svg>重新校准</button>
+      <button id="test" disabled><svg class="icon"><use href="#i-play"/></svg><span id="testLabel">动作测试</span></button>
+    </div>
+    <div class="input-options">
+      <label title="反光或侧脸导致单眼信号不稳时，让另一只眼带动双眼"><input id="glasses" type="checkbox" checked>眼镜防抖</label>
+      <label id="deskChoice" title="仅根据鼠标移动和输入活动做动作，不读取键名或文字"><input id="deskInput" type="checkbox">键鼠联动</label>
+    </div>
+    <p id="message" aria-live="polite">正在加载大小日鞠模型…</p>
+  </section>
+  <section class="card tuning">
+    <div class="row"><h2>表情与构图</h2><button class="reset" id="reset">恢复默认</button></div>
+    <label>头部幅度<input type="range" min="35" max="165" id="gain" value="100"><output for="gain"></output></label>
+    <label>嘴型幅度<input type="range" min="40" max="200" id="lip" value="115"><output for="lip"></output></label>
+    <label>动作平滑<input type="range" min="0" max="100" id="smooth" value="50"><output for="smooth"></output></label>
+    <label>画面缩放<input type="range" min="100" max="140" id="zoom" value="107"><output for="zoom"></output></label>
+  </section>
+  <section class="card source">
+    <div class="row"><h2>OBS 透明画面</h2><span id="obsState" class="label">等待连接</span></div>
+    <div class="copyfield">
+      <input id="url" aria-label="OBS 浏览器源地址" readonly value="http://127.0.0.1:19483/obs">
+      <button id="copy" title="复制地址" aria-label="复制地址"><svg class="icon"><use href="#i-copy"/></svg><span id="copyText">复制</span></button>
+    </div>
+    <p>新建「浏览器」源，宽高均填 900。<a href="/obs" target="_blank" rel="noopener">查看输出 ↗</a></p>
+  </section>
+</aside>
+</main>
+<footer>HIMARI <span> / </span> LIVE STUDIO &ensp; 01 <span class="right" id="server">正在连接本机服务</span></footer>
+</div>
+<video id="camera" autoplay muted playsinline aria-hidden="true" tabindex="-1"></video>
+<script src="assets/motion.js"></script>
+<script src="assets/expressions.js"></script>
+<script src="assets/rig.js"></script>
+<script src="assets/three.js"></script>
+<script src="assets/desk.js"></script>
+<script src="assets/chibi.js"></script>
+<script src="assets/portrait.js"></script>
+<script src="assets/tracking.js"></script>
+<script src="assets/controller.js"></script>
+</body>
+</html>

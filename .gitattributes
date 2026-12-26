@@ -1,0 +1,11 @@
+*.glb binary
+*.png binary
+*.webp binary
+*.wasm binary
+*.task binary
+*.onnx binary
+*.bin binary
+*.mp4 binary
+*.flac binary
+*.wav binary
+*.cmd text eol=crlf

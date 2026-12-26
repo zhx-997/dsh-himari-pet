@@ -1,0 +1,9 @@
+{
+  "type": "object",
+  "properties": {
+    "message": {"type": "string"},
+    "source": {"type": "string"}
+  },
+  "required": ["message", "source"],
+  "additionalProperties": false
+}

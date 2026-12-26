@@ -1,0 +1,14 @@
+{
+  "type": "object",
+  "properties": {
+    "kind": {"type": "string", "enum": ["任务资料", "建议", "论文", "研究团队", "国产模型", "站点公告", "跳过"]},
+    "task": {"type": "integer"},
+    "message": {"type": "string"},
+    "finding": {"type": "string"},
+    "next_step": {"type": "string"},
+    "source": {"type": "string"},
+    "published": {"type": "string"}
+  },
+  "required": ["kind", "task", "message", "finding", "next_step", "source", "published"],
+  "additionalProperties": false
+}
