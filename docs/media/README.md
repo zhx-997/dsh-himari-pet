@@ -1,74 +1,90 @@
-# 明星日鞠的动作和美术资源
+# 角色资源与动作实现
 
-在桌宠上点右键，选「播放动作」。菜单最上面的 12 个动作分成了下面两张动图。每张图里的六个日鞠同时动，动作短的那几个在开头和结尾会多坐一会儿。想挨个看，可以点开[第一组的连续演示](Himari-Gestures.mp4)。
+轮椅桌宠与 3D 键鼠联动共用 `Himari.glb`。桌宠保留轮椅和全身骨骼，直播工作台使用上半身骨骼，另行生成桌面和键鼠。2.5D 模式使用独立立绘，每张图的面部和手部控制点按原始尺寸标定。
 
-## 晃脚和裹毯子
+## 模型、立绘与渲染器
+
+| 资源 | 规格与用途 | 实现 |
+|---|---|---|
+| [Himari.glb](../../HimariLive/assets/Himari.glb) | 16 个网格、18 张内嵌图像、29 个动画片段 | [模型加载](../../desktop/bapet/models.py)、[ModernGL 渲染](../../desktop/bapet/renderer.py)、[Three.js 角色](../../HimariLive/assets/chibi.js) |
+| [方版立绘](../../HimariLive/assets/Himari.png) | 1254 × 1254，用于工作台、OBS 的「大日鞠」和应用图标 | [面部网格](../../HimariLive/assets/rig.js)、[眼口控制](../../HimariLive/assets/expressions.js) |
+| [竖版立绘](../../desktop/artwork/Himari.png) | 1122 × 1402，用于 Qt 独立演示和立绘面捕 | [立绘加载](../../desktop/bapet/portrait.py)、[姿态控制](../../desktop/bapet/face_pose.py) |
+| [横版立绘](../../desktop/artwork/Himari-Desk.png) | 1402 × 1122，含显示器、键盘和鼠标，用于桌面场景演示 | [面部和手指控制](../../desktop/bapet/himari_rig.py) |
+| [3D 键盘、鼠标与桌垫](../../HimariLive/assets/desk.js) | Three.js 在运行时生成几何体和材质，手指接触键帽时同步调整键帽高度 | [动作与姿态](../../HimariLive/assets/motion.js) |
+
+方图和竖图都使用文件名 `Himari.png`，加载时应保留各自的目录。替换图片、裁切或改变分辨率后，需要重新标定控制点。
+
+## 桌宠待机动作
+
+右键选择「播放动作」可逐项检查 12 个待机动作。下列两组动图各展示六个动作。导出时保持原始动作速度，较短动作的首尾以待机姿态补齐。
+
+### 骨骼与毯子联动
 
 ![挥手打招呼、好奇地歪头、托腮思考、晃晃小脚、裹紧小毯子、打个盹](seated.webp)
 
-看第二排前两个动作，比较容易看清这条毯子是怎么动的。
+第二排左侧为「晃晃小脚」，中间为「裹紧小毯子」。[动作模块](../../desktop/bapet/gestures.py)分别计算毯子上沿的抬升量和左右脚对下摆的位移。左右脚使用同一条运动曲线，起始时间相差 0.72 秒。双手拉起毯子时，上沿与手臂使用相同的抬升曲线。
 
-晃脚的时候，一只脚先往上踢，另一只脚晚 0.72 秒跟上。哪只脚在动，毯子就从哪边鼓起来。裹毯子的时候，脚还在原处，动的是两只手抓住的上沿。
+[针织毯顶点着色器](../../desktop/bapet/knit.py)根据三个控制量更新网格，分别调整下摆、上沿卷边和膝前褶皱。[第一组连续演示视频](Himari-Gestures.mp4)
 
-所以我把毯子分成三个地方来控制。[动作程序](../../desktop/bapet/gestures.py)里，抬脚和同一侧的下摆共用一条随时间变化的曲线，双手抬起和上沿升高也用同一套时间安排。[针织毯的着色器](../../desktop/bapet/knit.py)拿到上沿的高度和左右脚的动作幅度以后，逐点调整网格，膝盖前面的褶子也跟着变。
-
-## 把原来的动作放到轮椅上
+### 原动画片段的轨迹复用
 
 ![掩嘴轻笑、扶着轮椅回望、灵光一闪、搓手取暖、舒展双臂、裹着毯子偷看](expressions.webp)
 
-第一排三个动作借用了原模型里的手部轨迹。右键菜单再往下翻，有四组共 29 个原始动画片段。鼠标放在菜单项上能看到英文名，可以跟桌宠的动作对着看。
+第一排三个动作保留当前坐姿中轮椅与骨盆的位置，单独提取原片段中的手部轨迹。右键菜单提供四组原始片段，悬停菜单项可查看英文标识。
 
-| 桌宠里的动作 | 借用的片段 | 取了哪部分动作 |
+| 待机动作 | 原片段 | 轨迹处理 |
 |---|---|---|
-| 掩嘴轻笑 | `Cafe_Reaction` | 手腕相对头的位置和手指的朝向。日鞠低头笑的时候，手还能挡在嘴边。 |
-| 扶着轮椅回望 | `Cafe_Walk` | 手扶轮椅时的落点。回头的角度另外算，轮椅留在原地。 |
-| 灵光一闪 | `Exs_Cutin_04` | 抬手时手腕相对头的位置。换到坐姿后调整手的高度，让食指朝上。 |
+| 掩嘴轻笑 | `Cafe_Reaction` | 计算手腕相对头部的位移，叠加到当前头部位置，使手指随低头动作保持在嘴边 |
+| 扶着轮椅回望 | `Cafe_Walk` | 沿用手扶轮椅的落点，单独控制头部转角 |
+| 灵光一闪 | `Exs_Cutin_04` | 提取手腕与头部的相对位置，调整抬手高度与食指朝向 |
 
-三个动作都沿用当前坐姿里轮椅和骨盆的位置。手够不够得着、胳膊肘往哪边弯，由肩膀的位置和两段手臂的长度决定。
+确定手腕目标位置后，程序根据肩部位置、上臂和前臂长度以及肘部弯曲方向求解关节姿态。[自动化测试](../../desktop/tests/test_gestures.py)检查动作起止姿态、手臂长度、轮椅与骨盆的位置及毯子控制量。
 
-## 键盘前的小日鞠和竖版立绘
+## 工作台与立绘演示
 
-| [3D 小日鞠，10 秒视频](../../HimariLive/Himari-Hands.mp4) | [竖版立绘，9 秒视频](Himari-Demo.mp4) |
+| [3D 键鼠动作 · 10 秒](../../HimariLive/Himari-Hands.mp4) | [竖版立绘 · 9 秒](Himari-Demo.mp4) |
 |:---:|:---:|
-| ![打字、移动鼠标、回到键盘](hands.webp) | ![转头、眨眼和嘴型](portrait.webp) |
+| ![双手打字、右手移至鼠标并返回键盘](hands.webp) | ![转头、眨眼与嘴型变化](portrait.webp) |
 
-两段视频都能关着摄像头复现。左边是[直播工作台](../../HimariLive/)的「动作测试」。想让她跟着你动，选「3D 小日鞠」，勾选「键鼠联动」。[输入程序](../../HimariLive/desk_input.py)记住最后用的是键盘还是鼠标，停下来时右手就留在那里。
+两段视频均使用预设动作，演示时摄像头关闭。左侧对应[直播工作台](../../HimariLive/)的「动作测试」。启用「键鼠联动」后，[输入模块](../../HimariLive/desk_input.py)按最近一次设备事件确定右手位置，按输入节奏触发落指动作。
 
-右边是 [Qt 立绘渲染器](../../desktop/bapet/himari_rig.py)画出来的。按[构建说明](../../README.md#从源码构建)生成 Windows 应用，退出已经运行的桌宠，再从项目根目录执行下面这条命令。
+右侧由 [Qt 立绘渲染器](../../desktop/bapet/himari_rig.py)生成。渲染器为脸颊、鼻梁和下颌设置不同深度，按头部姿态旋转面部网格后投影到二维平面。按[构建说明](../../README.md#从源码构建)生成应用，退出正在运行的桌宠，在项目根目录运行以下命令复现演示。
 
 ```powershell
 & '.\desktop\dist\明星日鞠EE\明星日鞠EE.exe' --mode demo --model '.\desktop\artwork\Himari.png'
 ```
 
-## 横版立绘
+### 横版桌面场景
 
-![横版日鞠立绘低头看键盘，手指按键并点击鼠标](desk.webp)
+![横版立绘的视线变化、手指按键和鼠标点击](desk.webp)
 
-这张图的键盘和鼠标原本就画在立绘里。要让手指按到画好的键上，我给手指单独设了控制点。[这段动作](../../desktop/bapet/face_pose.py)长 14 秒，里面排好了她什么时候低头、眨眼，哪根手指按键，什么时候点鼠标。一共有三根手指参与敲键盘。横版场景用下面的脚本单独导出，工作台里跟着你打字的是前面的 3D 模型。
+横版立绘将桌面和角色绘制在同一张图内。[动作程序](../../desktop/bapet/face_pose.py)以 14 秒为周期控制视线、眨眼、三根手指的按键动作和鼠标点击。手指控制点与图中键位对应。该场景由导出脚本单独渲染，实时键鼠联动使用 3D 模型。
 
-## 图片、模型和源码
+## 导出 WebP 动图
 
-两张图都叫 `Himari.png`。用之前先看尺寸，方图给网页工作台用，竖图给 Windows 独立立绘演示用。两张图上的眼睛和嘴位置不同，各自配了一套控制点。
-
-| 文件 | 里面有什么 | 相关代码 |
-|---|---|---|
-| [Himari.glb](../../HimariLive/assets/Himari.glb) | 桌宠和直播共用的模型，含 16 个网格、18 张内嵌图像、29 个动画片段 | [读取模型](../../desktop/bapet/models.py)、[OpenGL 渲染](../../desktop/bapet/renderer.py)、[Three.js 角色](../../HimariLive/assets/chibi.js) |
-| [方图，1254 × 1254](../../HimariLive/assets/Himari.png) | 工作台和 OBS 里的「大日鞠」，也用作应用图标 | [面部网格](../../HimariLive/assets/rig.js)、[眼睛和嘴的表情](../../HimariLive/assets/expressions.js) |
-| [竖图，1122 × 1402](../../desktop/artwork/Himari.png) | Qt 独立演示和立绘面捕用的半身像 | [载入立绘](../../desktop/bapet/portrait.py)、[控制姿态](../../desktop/bapet/face_pose.py) |
-| [横图，1402 × 1122](../../desktop/artwork/Himari-Desk.png) | 显示器、键鼠和日鞠都在同一张图里 | [脸部和手指控制](../../desktop/bapet/himari_rig.py) |
-| [3D 键盘、鼠标和桌垫](../../HimariLive/assets/desk.js) | Three.js 在运行时生成桌面物件和材质，手指按下时相应的键帽也会动 | [动作和姿势](../../HimariLive/assets/motion.js) |
-
-## 自己导出动图
-
-在 Windows 上用构建桌宠时创建的 Python 环境，再装一个支持 `libwebp_anim` 的 FFmpeg。动作名称用系统的微软雅黑粗体显示。回到项目根目录，运行下面两行。
+导出使用 Windows 构建环境、支持 `libwebp_anim` 的 FFmpeg 和系统微软雅黑粗体。在项目根目录执行以下命令。
 
 ```powershell
 Set-Location desktop
 & .\.venv\Scripts\python.exe -B -m scripts.render_gallery ..\work\gallery
 ```
 
-[导出脚本](../../desktop/scripts/render_gallery.py)调用桌宠的 OpenGL 渲染器，每秒画 15 帧。输出目录里会有两张各含六个动作的动图和一张横版桌面动图。遇到同名文件，FFmpeg 会停止写入。要保留两次导出的结果，第二次运行时换个目录。
+[导出脚本](../../desktop/scripts/render_gallery.py)以每秒 15 帧调用 OpenGL 渲染器，在 `work/gallery` 中生成 `seated.webp`、`expressions.webp` 和 `desk.webp`。FFmpeg 设置为禁止覆盖同名文件。重新导出时应指定新的输出目录。
 
-[项目首页](../../README.md)的三张小动图截取自各自链接的无声视频。要找其他实现，可以从[桌宠源码](../../desktop/bapet/)或[项目文件说明](../项目文件说明.md)查起。
+[项目首页](../../README.md)的三张预览动图来自各自链接的无声视频。实现位置见[桌宠源码](../../desktop/bapet/)与[项目文件说明](../项目文件说明.md)。
 
-角色、模型和立绘归原权利人所有，限个人使用。[MIT 许可](../../LICENSE)适用于相应源码。第三方组件的许可见 [HimariLive/licenses](../../HimariLive/licenses/) 和 [OpenSeeFace](../../desktop/resources/openseeface/LICENSE)。
+## 架构图导出
+
+[架构图](../architecture.svg)由 [TikZ 源码](../architecture.tex)生成。编译需要 XeLaTeX、`standalone`、`xeCJK`、TikZ、Times New Roman 和宋体（SimSun）。使用 Poppler 的 `pdftocairo` 导出 SVG，文字转为矢量轮廓。编辑标签和连线时修改 TeX 源码。
+
+在项目根目录执行以下命令，中间文件保存在 `work/figures`。
+
+```powershell
+New-Item -ItemType Directory -Force .\work\figures | Out-Null
+xelatex -halt-on-error -no-shell-escape -output-directory=work/figures docs/architecture.tex
+pdftocairo -svg work/figures/architecture.pdf docs/architecture.svg
+```
+
+## 许可
+
+角色、模型和立绘归原权利人所有，限个人使用。[MIT 许可](../../LICENSE)适用于相应源码。第三方组件许可见 [HimariLive/licenses](../../HimariLive/licenses/) 和 [OpenSeeFace](../../desktop/resources/openseeface/LICENSE)。

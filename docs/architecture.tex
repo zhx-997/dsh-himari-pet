@@ -1,0 +1,104 @@
+% Build with XeLaTeX and Poppler. The PDF is an intermediate file.
+% xelatex -halt-on-error -no-shell-escape architecture.tex
+% pdftocairo -svg architecture.pdf architecture.svg
+\documentclass[tikz,border=0pt]{standalone}
+\usepackage{xeCJK}
+\usetikzlibrary{arrows.meta}
+\setmainfont{Times New Roman}
+\setCJKmainfont[AutoFakeBold=2.1]{SimSun}
+\definecolor{feedback}{HTML}{B51F25}
+\definecolor{rulegrey}{HTML}{6B6B6B}
+\newcommand{\mainfont}{\fontsize{13}{15}\selectfont}
+\newcommand{\subfont}{\fontsize{11.7}{14}\selectfont}
+\newcommand{\titleline}[1]{{\mainfont\bfseries #1}}
+\newcommand{\block}[6]{%
+  \node[module,minimum width=#4pt] (#1) at (#2,#3)
+        {\titleline{#5}\\[2pt]#6};}
+\begin{document}
+\begin{tikzpicture}[
+  x=1pt, y=-1pt, color=black, line width=.69pt,
+  every node/.style={font=\subfont,outer sep=0pt,inner sep=0pt,align=center},
+  module/.style={draw,fill=white,minimum height=46pt,inner sep=2pt},
+  line/.style={line width=.65pt},
+  flow/.style={line,-{Stealth[length=5.2pt,width=4.1pt]}},
+  back/.style={flow,feedback,dash pattern=on 3.5pt off 2.2pt},
+  note/.style={font=\fontsize{11.3}{13}\selectfont},
+  upper/.style={note,above=3pt},
+  lower/.style={note,below=3pt,text=feedback},
+  boundary/.style={draw=rulegrey,dash pattern=on 4pt off 2.6pt,line width=.56pt}
+]
+\fill[white] (-4,-3) rectangle (724,436);
+
+% The main window controls the pet, opens the chat and hosts the live page.
+\block{mesh}{65}{36}{106}{角色模型}{Himari.glb}
+\block{pet}{229}{36}{120}{轮椅桌宠}{ModernGL}
+\block{speech}{436}{36}{128}{台词与气泡}{本地台词库}
+\block{player}{633}{36}{128}{语音播放（可选）}{QMediaPlayer}
+\draw[flow] (mesh.east) -- node[upper]{加载} (pet.west);
+\draw[flow] (pet.east) -- node[upper]{单击} (speech.west);
+\draw[flow] (speech.east) -- node[upper]{匹配录音} (player.west);
+\node[note,below=3pt] at (534.5,36) {或本机合成};
+
+\node[module,fill=black!4,minimum width=106pt,minimum height=61pt]
+  (app) at (65,148) {\titleline{明星日鞠EE}\\[3pt]PySide6 主窗口};
+\draw[flow] (app.north) -- (65,81) -- node[upper]{启动与关闭} (192,81) -- (192,59);
+\node[module,minimum width=120pt,minimum height=114pt]
+  (chat) at (229,148) {\titleline{桃信聊天窗口}\\[6pt]千问或 Codex\\[2pt]按配置选择};
+\draw[flow] (app.east) -- node[upper]{打开} (chat.west);
+\draw[flow] (pet.south) -- (chat.north);
+\node[note,right=5pt] at (229,75) {双击};
+
+% The two chat routes are alternatives. Only the last hop is remote.
+\draw[boundary] (558,83) rectangle (708,213);
+\node[fill=white,inner xsep=5pt] at (633,83) {远程模型服务};
+\block{dsh}{436}{115}{128}{DSH 日鞠插件}{DeepSeek Harness}
+\block{qwen}{633}{115}{128}{千问}{Qwen4-35B-A3B}
+\block{cli}{436}{181}{128}{Codex CLI}{codex exec}
+\block{openai}{633}{181}{128}{OpenAI}{GPT-6.3-Astra}
+\draw[flow] (289,108) -- node[upper]{本机 HTTP} (372,108);
+\draw[back] (372,122) -- node[lower]{回复与确认} (289,122);
+\draw[flow] (289,174) -- node[upper]{标准输入} (372,174);
+\draw[back] (372,188) -- node[lower]{标准输出} (289,188);
+\foreach \y in {115,181}{
+  \draw[flow] (500,\y-7) -- node[upper]{HTTPS} (569,\y-7);
+  \draw[back] (569,\y+7) -- node[lower]{模型回复} (500,\y+7);
+}
+
+% The live page can also run independently in a browser.
+\draw[flow] (app.south) -- (65,228) -- node[upper]{Qt WebEngine 内嵌} (229,228) -- (229,254);
+\block{web}{65}{265}{106}{Edge / Chrome}{独立运行}
+\block{camera}{65}{328}{106}{摄像头}{按需开启}
+\node[module,minimum width=120pt,minimum height=106pt,fill=black!4]
+  (workbench) at (229,307) {};
+\node at (229,271) {\titleline{面捕工作台}};
+\draw[line] (169,286) -- (289,286);
+\node at (229,322) {MediaPipe 面捕\\[4pt]Three.js / WebGL\\[4pt]3D 模型或立绘};
+\draw[flow] (web.east) -- node[upper]{加载} (169,265);
+\draw[flow] (camera.east) -- node[upper]{视频帧} (169,328);
+
+\node[module,minimum width=128pt,minimum height=106pt,fill=black!4]
+  (server) at (436,307) {};
+\node at (436,271) {\titleline{HimariLive}};
+\draw[line] (372,286) -- (500,286);
+\node at (436,322) {Python 本机服务\\[4pt]分发动作参数\\[4pt]转发透明图像};
+\draw[flow] (289,272) -- node[upper]{POST /pose} (372,272);
+\draw[back] (372,295) -- node[lower]{键鼠状态} (289,295);
+\draw[flow] (289,328) -- node[upper]{POST /overlay} (372,328);
+\draw[back] (372,349) -- node[lower]{窗口命令} (289,349);
+
+\block{obs}{633}{272}{128}{OBS 浏览器源}{/obs 页面渲染}
+\block{overlay}{633}{338}{128}{桌面悬浮窗}{Win32 透明窗口}
+\draw[flow] (500,272) -- node[upper]{SSE /events} (obs.west);
+\node[note,below=3pt] at (534.5,272) {动作参数};
+\draw[flow] (500,338) -- node[upper]{BGRA 像素} (overlay.west);
+
+\block{keys}{65}{397}{106}{键盘与鼠标}{Windows}
+\block{input}{229}{397}{120}{DeskInput}{Raw Input}
+\draw[flow] (keys.east) -- node[upper]{事件} (input.west);
+\draw[flow] (input.east) -- node[upper]{输入节奏与鼠标位移} (436,397) -- (server.south);
+\draw[flow] (521,387) -- (559,387);
+\node[note,right=6pt] at (559,387) {控制或数据传递};
+\draw[back] (559,407) -- (521,407);
+\node[note,right=6pt] at (559,407) {返回数据};
+\end{tikzpicture}
+\end{document}
