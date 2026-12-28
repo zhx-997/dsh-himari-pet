@@ -1,11 +1,11 @@
 # BA pet · 明星日鞠EE
 
-明星日鞠EE 是基于 [BApet v1.0.0](https://github.com/kagdakj/BApet/releases/tag/v1.0.0) 开发的 Windows 桌宠应用。桌宠与直播工作台共用一套 3D 角色模型，分别使用 ModernGL 和 Three.js 渲染。直播工作台还支持 2.5D 立绘、单人面部捕捉和 OBS 透明输出。聊天与配音可独立配置。
+明星日鞠EE 是基于 [BApet v1.0.0](https://github.com/kagdakj/BApet/releases/tag/v1.0.0) 开发的 Windows 桌宠应用。桌宠与直播工作台共用一套 3D 角色模型，分别使用 ModernGL 和 Three.js 渲染。直播工作台支持键鼠联动、单人面部捕捉和 OBS 透明输出。双击桌宠即可打开桃信，接着桌宠刚说的台词聊天。切换千问和 Codex 时，桃信会分别保留两边的会话和草稿。
 
-| 轮椅桌宠 | 键鼠联动 | 2.5D 立绘 |
+| 轮椅桌宠 | 键鼠联动 | 桃信 |
 |:---:|:---:|:---:|
-| [![挥手和裹毯子](docs/media/pet.webp)](docs/media/Himari-Gestures.mp4) | [![打字和操作鼠标](docs/media/hands.webp)](HimariLive/Himari-Hands.mp4) | [![转头、眨眼和张嘴](docs/media/portrait.webp)](docs/media/Himari-Demo.mp4) |
-| [待机动作 · 34 秒](docs/media/Himari-Gestures.mp4) | [键鼠切换 · 10 秒](HimariLive/Himari-Hands.mp4) | [表情演示 · 9 秒](docs/media/Himari-Demo.mp4) |
+| [![挥手和裹毯子](docs/media/pet.webp)](docs/media/Himari-Gestures.mp4) | [![打字和操作鼠标](docs/media/hands.webp)](HimariLive/Himari-Hands.mp4) | [<img src="https://zhx-997.github.io/figures/momotalk.png" width="330" alt="桃信聊天窗口，示例对话">](#桃信) |
+| [待机动作 · 34 秒](docs/media/Himari-Gestures.mp4) | [键鼠切换 · 10 秒](HimariLive/Himari-Hands.mp4) | [会话与模型切换](#桃信) |
 
 ## 软件架构
 
