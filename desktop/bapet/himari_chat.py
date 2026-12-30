@@ -4,7 +4,7 @@ import http.client
 import json
 import math
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from queue import Empty, SimpleQueue
 from threading import Event, Thread
 from typing import Literal
@@ -17,7 +17,9 @@ from PySide6.QtWidgets import (
     QTextEdit, QVBoxLayout, QWidget,
 )
 
-from . import himari_codex
+from . import himari_codex, notebook
+from .config import Settings
+from .proactive import quiet_command
 from .himari_dsh import DshUnavailable, connect_dsh
 
 
@@ -64,11 +66,24 @@ class ChatReply:
     approval: Approval | None = None
     waiting: bool = False
     delivery_uncertain: bool = False
+    emotion: str = ""
+    intensity: int = 0
 
 
-def fetch_dsh_reply(output: SimpleQueue[ChatReply], action: Draft | ApprovalDecision | None) -> None:
+def dsh_payload(action: Draft, settings: Settings) -> dict:
+    return {"message": message_body(action.text, action.bubble), "requestId": action.request_id,
+            "notes": notebook.recall(action.text, settings)}
+
+
+def fetch_dsh_reply(output: SimpleQueue[ChatReply], action: Draft | ApprovalDecision | None,
+                    settings: Settings) -> None:
     sending = False
+    key = None
+    start = time.monotonic()
+    outcome = "失败"
     try:
+        if isinstance(action, Draft):
+            payload = dsh_payload(action, settings)
         connection, token = connect_dsh()
         try:
             headers = {"Authorization": f"Bearer {token}"}
@@ -78,12 +93,13 @@ def fetch_dsh_reply(output: SimpleQueue[ChatReply], action: Draft | ApprovalDeci
                 headers["Content-Type"] = "application/json; charset=utf-8"
                 if isinstance(action, Draft):
                     endpoint = "/chat"
-                    payload = {"message": message_body(action.text, action.bubble), "requestId": action.request_id}
                 else:
                     endpoint = "/approval"
                     payload = {"id": action.id, "decision": action.decision}
                 body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
                 sending = isinstance(action, Draft)
+                if sending:
+                    key = notebook.begin_request("千问", None)
                 connection.request("POST", endpoint, body, headers)
             response = connection.getresponse()
             reply = json.load(response)
@@ -112,6 +128,7 @@ def fetch_dsh_reply(output: SimpleQueue[ChatReply], action: Draft | ApprovalDeci
                 ) or not raw_approval["id"] or not raw_approval["tool"]:
                     raise ValueError("invalid DSH approval")
                 approval = Approval(**{field: raw_approval[field] for field in fields})
+            outcome = "失败" if error else "成功"
             output.put(ChatReply(messages, error, accepted, approval, reply.get("waiting") is True))
         finally:
             connection.close()
@@ -120,16 +137,24 @@ def fetch_dsh_reply(output: SimpleQueue[ChatReply], action: Draft | ApprovalDeci
     except (OSError, http.client.HTTPException, ValueError, KeyError):
         output.put(ChatReply(error="连接不到 DSH，请查看日鞠工作区中的会话状态",
                              delivery_uncertain=sending))
+    except Exception as error:
+        output.put(ChatReply(error=himari_codex.describe_error(error), delivery_uncertain=sending))
+    finally:
+        if key is not None:
+            notebook.finish_request(key, time.monotonic()-start, outcome)
 
 
-def fetch_codex_reply(output: SimpleQueue[ChatReply], action: Draft | None, cancel: Event) -> None:
+def fetch_codex_reply(output: SimpleQueue[ChatReply], action: Draft | None, cancel: Event,
+                      settings: Settings) -> None:
     try:
+        result = None
         if action is not None:
-            result = himari_codex.answer(action.text, action.bubble, cancel)
+            result = himari_codex.answer(action.text, action.bubble, cancel, settings=settings)
             if cancel.is_set():
                 raise InterruptedError
-            himari_codex.remember(result, action.text, action.request_id)
-        output.put(ChatReply(himari_codex.history(), accepted=action is not None))
+            himari_codex.remember(result, action.text, action.request_id, quote=action.bubble)
+        output.put(ChatReply(himari_codex.history(), accepted=action is not None,
+                             emotion=result.emotion if result else "", intensity=result.intensity if result else 0))
     except InterruptedError:
         output.put(ChatReply(error="对话已停止，输入框保留了您的消息。"))
     except Exception as error:
@@ -165,13 +190,17 @@ class MessageBubble(QTextEdit):
 
 class HimariChat(QDialog):
     answered = Signal()
+    reaction = Signal(str, int)
+    changed = Signal()
 
-    def __init__(self, pet: QWidget, model: str = "qwen") -> None:
+    def __init__(self, pet: QWidget, model: str = "qwen", settings: Settings | None = None) -> None:
         super().__init__(pet, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint)
         self.setWindowTitle("日鞠 · 桃信")
         self.setModal(False)
         self.setObjectName("himariChat")
         self.model = model
+        self.settings = settings
+        self._expect_reply = False
         self._cancel = Event()
         self._expanded = False
         self._safe_area = QRect()
@@ -198,7 +227,7 @@ class HimariChat(QDialog):
         close = QPushButton("关闭")
         close.clicked.connect(self.close)
         header = QHBoxLayout()
-        title = QLabel("桃信 · Astra" if model == "codex" else "桃信 · 千问")
+        title = QLabel("桃信 · Codex" if model == "codex" else "桃信 · 千问")
         title.setObjectName("chatTitle")
         header.addWidget(title, 1)
         header.addWidget(self._expand_button)
@@ -248,6 +277,16 @@ class HimariChat(QDialog):
         self._input = QLineEdit()
         self._input.setPlaceholderText("给日鞠发消息")
         self._input.setMaxLength(1800)
+        self._save_timer = QTimer(self)
+        self._save_timer.setSingleShot(True)
+        self._save_timer.timeout.connect(self.save_draft)
+        if self.settings is not None:
+            saved = notebook.draft(self.model)
+            if saved:
+                self._input.setText(saved[0])
+                if saved[1]:
+                    self._draft = Draft(*saved)
+            self._input.textEdited.connect(lambda: self._save_timer.start(350))
         self._input.returnPressed.connect(self._send)
         self._send_button = QPushButton("发送")
         self._send_button.setObjectName("chatSend")
@@ -282,7 +321,7 @@ class HimariChat(QDialog):
         """)
 
     def show_near(self, area: QRect, bubble: str = "") -> None:
-        if bubble:
+        if bubble and not self._input.text().strip():
             self._bubble = bubble
             self._bubble_until = time.monotonic() + 90
         self.place_in(area)
@@ -295,7 +334,27 @@ class HimariChat(QDialog):
 
     def closeEvent(self, event) -> None:
         self._refresh.stop()
+        self.save_draft()
         super().closeEvent(event)
+
+    def save_draft(self):
+        if self.settings is None:
+            return
+        self._save_timer.stop()
+        text = self._input.text()
+        draft = self._draft if self._draft and self._draft.text == text.strip() else None
+        notebook.draft(self.model, (draft.text, draft.request_id, draft.bubble) if draft else (text, "", ""))
+
+    def _local(self, text):
+        pause = quiet_command(text)
+        if pause is not None:
+            self.settings.quiet_until = time.time() + pause if pause else 0
+            self.settings.save()
+            if pause:
+                self.reaction.emit("关心", 2)
+                return "免打扰至 " + time.strftime("%m月%d日 %H:%M", time.localtime(self.settings.quiet_until))
+            return "已恢复提醒"
+        return notebook.command(text, self.model)
 
     def place_in(self, area: QRect) -> None:
         self._safe_area = area
@@ -319,9 +378,25 @@ class HimariChat(QDialog):
         message = self._input.text().strip()
         if self._waiting or self._input.isReadOnly() or not message:
             return
+        if self.settings is not None:
+            try:
+                response = self._local(message)
+            except ValueError as error:
+                self._status.setText(str(error))
+                self._status.show()
+                return
+            if response:
+                self._input.clear()
+                self._draft = None
+                self.save_draft()
+                self._status.setText(response)
+                self._status.show()
+                self.changed.emit()
+                return
         if self._draft is None or self._draft.text != message:
             context = self._bubble if time.monotonic() < self._bubble_until else ""
             self._draft = Draft(message, str(uuid4()), context)
+        self.save_draft()
         self._input.setReadOnly(True)
         self._show_messages([*self._messages, {"role": "user", "text": message}])
         if self._pending:
@@ -365,11 +440,15 @@ class HimariChat(QDialog):
         if status is not None:
             self._status.setText(status)
             self._status.show()
+        if isinstance(action, Draft):
+            self._expect_reply = True
+            self.reaction.emit("思考", 1)
+        settings = replace(self.settings) if self.settings else Settings()
         if self.model == "codex":
             self._cancel = Event()
-            Thread(target=fetch_codex_reply, args=(self._responses, action, self._cancel), daemon=True).start()
+            Thread(target=fetch_codex_reply, args=(self._responses, action, self._cancel, settings), daemon=True).start()
         else:
-            Thread(target=fetch_dsh_reply, args=(self._responses, action), daemon=True).start()
+            Thread(target=fetch_dsh_reply, args=(self._responses, action, settings), daemon=True).start()
         self._watch.start()
 
     def deactivate(self) -> None:
@@ -381,7 +460,6 @@ class HimariChat(QDialog):
         return self._pending or self._waiting or (self.isVisible() and bool(self._input.text().strip()))
 
     def refresh_announcement(self) -> None:
-        self._bubble = ""
         if self.isVisible() and not self._pending:
             self._request(None)
 
@@ -414,6 +492,7 @@ class HimariChat(QDialog):
                 self._draft = None
                 if self._input.text().strip() == draft.text:
                     self._input.clear()
+                self.save_draft()
         if reply.messages is not None or reply.accepted:
             self._waiting = reply.waiting or reply.approval is not None
             self._update_approval(reply.approval)
@@ -437,6 +516,13 @@ class HimariChat(QDialog):
         self._status.setVisible(bool(status))
         if redraw:
             self._show_messages(self._messages)
+        if self._expect_reply and not self._waiting and not reply.delivery_uncertain:
+            self._expect_reply = False
+            if not reply.error and self.isVisible() and self._messages and self._messages[-1]["role"] == "assistant":
+                if reply.emotion:
+                    self.reaction.emit(reply.emotion, reply.intensity)
+                else:
+                    self.reaction.emit(self._messages[-1]["text"], -1)
         if self.isVisible() and reply.delivery_uncertain:
             self._request(None)
             self._input.setReadOnly(True)

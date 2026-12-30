@@ -117,6 +117,29 @@ class StudioWindow(QWidget):
         quit_button.clicked.connect(self.close)
         bar.addWidget(quit_button)
         layout.addLayout(bar)
+        self.view = self.page = self.profile = None
+        self.home = QWidget()
+        column = QVBoxLayout(self.home)
+        column.setSpacing(15)
+        column.setContentsMargins(40, 36, 40, 36)
+        heading = QLabel("日鞠的桌面")
+        heading.setStyleSheet("font-size:25px; font-weight:bold; color:#f6eff6;")
+        column.addWidget(heading)
+        column.addWidget(QLabel("单击听台词，双击打开桃信。拖动可以调整桌宠的位置。"))
+        self.home_settings = QPushButton("记忆与项目    ·    查看约定、更新进度、设置免打扰")
+        self.launch = QPushButton("直播工作台    ·    键鼠联动、面部捕捉与 OBS 透明输出")
+        for entry in (self.home_settings, self.launch):
+            entry.setMinimumHeight(58)
+            entry.setStyleSheet("text-align:left; padding-left:20px; font-size:15px;")
+            column.addWidget(entry)
+        self.launch.clicked.connect(self.load_studio)
+        column.addWidget(QLabel("打开工作台后再加载直播模型。摄像头需要单独授权。"))
+        layout.addWidget(self.home, 1, Qt.AlignmentFlag.AlignCenter)
+
+    def load_studio(self):
+        if self.view is not None:
+            return
+        self.home.hide()
         self.view = QWebEngineView(self)
         self.profile = QWebEngineProfile("HimariEE", self)
         self.profile.setPersistentStoragePath(str(data_dir() / "面捕设置"))
@@ -127,8 +150,9 @@ class StudioWindow(QWidget):
         self.page.permissionRequested.connect(self._permission)
         self.view.setPage(self.page)
         self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
-        layout.addWidget(self.view, 1)
+        self.layout().addWidget(self.view, 1)
         self.view.loadFinished.connect(self._loaded)
+        self.view.load(QUrl(live.HOME + "/?app=1"))
 
     def _permission(self, permission):
         if (permission.origin().toString().rstrip("/") != live.HOME or
@@ -192,6 +216,7 @@ class DesktopController(Controller):
         self.timer.stop()
         self.panel.pet_button.clicked.connect(self.toggle_pet)
         self.panel.chat_button.clicked.connect(self.open_chat)
+        self.panel.home_settings.clicked.connect(self.open_preferences)
         chat_menu = QMenu(self.panel.model_button)
         self._fill_assistant_menu(chat_menu)
         self.panel.model_button.setMenu(chat_menu)
@@ -201,7 +226,8 @@ class DesktopController(Controller):
         if self.tray:
             self.tray.activated.connect(self._tray_activated)
         self.panel.show()
-        self.panel.view.load(QUrl(live.HOME + "/?app=1"))
+        if settings.studio_on_start:
+            self.panel.load_studio()
         if settings.pet_enabled or self.model is not None:
             self.toggle_pet()
 
@@ -219,7 +245,8 @@ class DesktopController(Controller):
             self.panel.bring_forward()
         elif name == "close":
             live.overlay.dismiss()
-            self.panel.page.runJavaScript("window.himariDesktop?.stop()")
+            if self.panel.page is not None:
+                self.panel.page.runJavaScript("window.himariDesktop?.stop()")
         elif name == "quit":
             self.app.quit()
 
@@ -296,9 +323,10 @@ class DesktopController(Controller):
         if self.tray:
             self.tray.hide()
         self.panel.hide()
-        self.panel.view.stop()
-        self.panel.view.deleteLater()
-        self.panel.profile.deleteLater()
+        if self.panel.view is not None:
+            self.panel.view.stop()
+            self.panel.view.deleteLater()
+            self.panel.profile.deleteLater()
         self.server.shutdown()
         self.server.server_close()
         self.service.join()

@@ -10,12 +10,21 @@ ROOT = os.path.abspath(SPECPATH)
 IS_WIN = sys.platform == "win32"
 NAME = "明星日鞠EE" if IS_WIN else "DSHHimariPet"
 PROJECT = os.path.dirname(ROOT)
+import runpy
+from pathlib import Path
+version_path = Path(workpath) / "version.txt"
+version_path.write_text(runpy.run_path(str(Path(ROOT) / "bapet/__init__.py"))["__version__"], encoding="utf-8")
 
 datas = [
+    (str(version_path), "."),
     (os.path.join(ROOT, "resources", "日鞠台词.txt"), "resources"),
     (os.path.join(ROOT, "resources", "日鞠问候.txt"), "resources"),
     (os.path.join(ROOT, "resources", "himari-reply.json"), "resources"),
     (os.path.join(ROOT, "resources", "himari-work.json"), "resources"),
+    (os.path.join(PROJECT, "work", "himari-next", "bge", "model.onnx"), "resources/bge"),
+    (os.path.join(PROJECT, "work", "himari-next", "bge", "tokenizer.json"), "resources/bge"),
+    (os.path.join(PROJECT, "work", "himari-next", "bge", "LICENSE"), "resources/bge"),
+    (os.path.join(ROOT, "resources", "BGE-NOTICE.txt"), "resources/bge"),
     (os.path.join(ROOT, "LICENSE"), "."),
 ]
 
@@ -33,10 +42,11 @@ excludes = [
 
 if IS_WIN:
     import glob
-    from pathlib import Path
-    import runpy
 
     live = Path(PROJECT) / "HimariLive"
+    for file in ("index.mjs", "card.mjs", "workspace.mjs", "package.json", "cordis.patch.yml", "persona/AGENTS.md"):
+        datas.append((str(Path(PROJECT) / "dsh-plugin" / file), str(Path("dsh-plugin") / Path(file).parent)))
+    datas.append((str(Path(PROJECT) / "scripts/install-dsh.cjs"), "scripts"))
     for file in ("index.html", "obs.html", "models/face_landmarker.task", "assets/Himari.glb",
                  "assets/Himari.png", "assets/vision_bundle.mjs", "assets/vision_wasm_internal.wasm"):
         datas.append((str(live / file), str(Path("HimariLive") / Path(file).parent)))
@@ -46,7 +56,7 @@ if IS_WIN:
                 datas.append((str(file), "HimariLive/assets"))
     datas.append((str(live / "licenses"), "HimariLive/licenses"))
     voice = Path(PROJECT) / "voice-packs/himari-cn"
-    if (voice / "日鞠语音包.json").is_file():
+    if os.environ.get("HIMARI_DISTRIBUTION") != "1" and (voice / "日鞠语音包.json").is_file():
         datas.append((str(voice / "日鞠语音包.json"), "voice-packs/himari-cn"))
         datas.append((str(voice / "clips"), "voice-packs/himari-cn/clips"))
 

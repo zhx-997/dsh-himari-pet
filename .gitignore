@@ -28,6 +28,15 @@ backup/
 *.local.yml
 *.local.json
 .himari-scoped-session.json
+Himari-notes.json
+Himari-notes.*.part
+settings.json
+bridge.json
+selection.json
+executable.json
+workspace.json
+日鞠游戏台词.txt
+日鞠语音包.json
 *.[Ff][Ll][Aa][Cc]
 *.[Ww][Aa][Vv]
 *.[Mm][Pp]3

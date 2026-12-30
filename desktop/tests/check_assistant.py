@@ -54,7 +54,8 @@ def check(controller):
     until(lambda: pet.lm and pet._image is not None)
     check_animations(controller, pet)
     menu = panel.model_button.menu()
-    codex, qwen, _, leisure_item, work_item = menu.actions()
+    codex, qwen, _, leisure_item, work_item, _, preferences = menu.actions()
+    assert preferences.text() == "记忆与设置…"
     task = pet.proactive
     leisure, work = task.feeds[Channel.LEISURE], task.feeds[Channel.WORK]
     assert not task.delivery.isActive() and not leisure_item.isEnabled() and not work_item.isEnabled()

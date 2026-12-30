@@ -1,0 +1,3 @@
+BAAI/bge-small-zh-v1.5 (FlagEmbedding), ONNX conversion Xenova/bge-small-zh-v1.5.
+https://huggingface.co/Xenova/bge-small-zh-v1.5/tree/75c43b069aac4d136ba6bc1122f995fedcfd2781
+https://github.com/FlagOpen/FlagEmbedding

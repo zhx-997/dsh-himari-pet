@@ -5,7 +5,7 @@
 ## 依赖与配置
 
 - Windows 版 DeepSeek Harness `0.2.2-rc.1`，安装后至少启动一次。终端需能执行 `node`。
-- DSH 提供方标识为 `himari-qwen`，模型标识为 `Qwen4-35B-A3B`。服务需通过 HTTPS 提供 OpenAI 兼容的聊天接口，并支持 `xhigh` 推理档位。
+- 默认提供方标识为 `himari-qwen`，模型为 `Qwen4-35B-A3B`，默认推理档位为 `xhigh`。可选用 DSH 中配置的其他模型。服务应支持 HTTPS、OpenAI 兼容聊天接口和所选推理档位。
 - `apiKeyEnv` 填写凭据名称。实际密钥保存在 DSH 或同名的 Windows 用户环境变量中。
 
 下列 YAML 示例中的 `https://api.example.invalid/v1` 是占位地址。安装前在本地替换为实际使用的模型服务地址。示例中的凭据名为 `HIMARI_QWEN_API_KEY`。
@@ -29,13 +29,13 @@
 ## 安装与验证
 
 1. 在 DSH 中使用上述模型完成一次对话，确认服务地址、网络和凭据有效。
-2. 将项目放入长期使用的目录。在项目根目录运行 `node scripts/install-dsh.cjs`。[安装脚本](../scripts/install-dsh.cjs)读取桌面配置，创建或更新独立的 `himari` 配置，登记本地插件并检查专用预设。
+2. 将应用或源码放到长期使用的目录。在「记忆与设置 → 千问服务」填写提供方、模型和推理档位，登记插件。也可在项目根目录运行 `node scripts/install-dsh.cjs`。[安装脚本](../scripts/install-dsh.cjs)读取桌面配置，创建或更新独立的 `himari` 配置，登记本地插件并检查专用预设。
 3. 终端显示「日鞠插件已登记」后，启动桌面应用，在「桃信模型」中选择千问。双击桌宠打开桃信，发送消息并检查回复。桌宠按需启动 DSH 后台。
 4. 关闭并重新打开桃信，确认能够恢复上一条消息。插件在新建、恢复会话和发送消息前检查模型及推理档位。
 
 模型配置单独保存时，使用 `node scripts/install-dsh.cjs --provider-patch <配置文件>`。DSH 未安装在默认位置时，追加 `--dsh-executable <DeepSeek Harness.exe 路径>`。尖括号及其内容应整体替换为实际路径，含空格的路径用双引号包围。可执行文件位置与 DSH 数据目录独立设置。
 
-DSH 从登记的项目目录加载插件。移动项目后需重新登记，更新插件后需重启对应的 DSH 后台。
+使用 `--provider`、`--model`、`--effort` 指定模型配置。可用 `--endpoint` 核对 HTTPS 地址，与 DSH 配置不一致时终止登记。DSH 从登记的应用或项目目录加载插件。移动目录后需重新登记，更新插件后需重启对应的 DSH 后台。
 
 ## 本机接口与数据
 
@@ -44,7 +44,7 @@ DSH 从登记的项目目录加载插件。移动项目后需重新登记，更�
 | 接口 | 请求 | 用途 |
 |---|---|---|
 | `GET /history` | 无请求体 | 读取当前会话、等待状态和待确认操作 |
-| `POST /chat` | `message`、`requestId` | 提交消息，按请求标识关联响应 |
+| `POST /chat` | `message`、`requestId`、可选的 `notes` | 提交消息和本轮匹配的共享记忆，按请求标识关联响应 |
 | `POST /approval` | `id`、`decision` | 对指定操作返回「允许一次」或「拒绝」 |
 
 DSH 保存聊天和操作记录。默认工作区位于 DSH 数据目录下的 `himari-pet/workspace`，其中的 `AGENTS.md` 保存角色设定与用户明确要求保留的记忆。首次启动时复制[通用模板](persona/AGENTS.md)。升级时沿用已有工作区和角色文件，修改角色设定应编辑工作区副本。

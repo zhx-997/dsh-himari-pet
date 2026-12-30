@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass
 from datetime import date, datetime
 from pathlib import Path
 
-from .config import Subject
+from .config import Settings, Subject
 
 
 @dataclass(frozen=True)
@@ -63,21 +63,37 @@ def _task_messages(lines: list[str], title: str) -> list[str]:
     return [requests[anchor], *requests[last:], *outcome]
 
 
-def codex_topics(home: Path, *, work=False) -> list[Topic]:
-    state, history = home / "state_5.sqlite", home / "thread_history_1.sqlite"
-    if not state.is_file():
+def _database(home: Path, prefix: str) -> Path | None:
+    choices = [p for p in home.glob(prefix + "_*.sqlite") if p.stem.removeprefix(prefix + "_").isdecimal()]
+    return max(choices, key=lambda p: int(p.stem.split("_")[-1]), default=None)
+
+
+def accessible(settings: Settings, title: str, cwd: str | None) -> bool:
+    if settings.allow_projects and not any(x.casefold() in title.casefold() for x in settings.allow_projects):
+        return False
+    if not settings.exclude_dirs:
+        return True
+    if not cwd or not Path(cwd).is_absolute():
+        return False
+    folder = Path(cwd).resolve()
+    return not any(folder.is_relative_to(Path(path).resolve()) for path in settings.exclude_dirs)
+
+
+def codex_topics(home: Path, settings: Settings, *, work=False) -> list[Topic]:
+    state, history = _database(home, "state"), _database(home, "thread_history")
+    if not state or not history:
         return []
     with closing(_read_db(state)) as db:
         rows = db.execute("""
-            SELECT id, name, first_user_message, updated_at FROM threads
+            SELECT id, coalesce(nullif(name,''),title), first_user_message, updated_at,cwd FROM threads
             WHERE archived=0 AND memory_mode='enabled' AND source IN ('vscode', 'cli', 'desktop')
             ORDER BY updated_at DESC LIMIT 24
         """).fetchall()
     topics = []
     with closing(_read_db(history)) as db:
-        for thread, name, first, updated in rows:
+        for thread, name, first, updated, cwd in rows:
             title = excerpt(name, 56)
-            if not title:
+            if not title or not accessible(settings, title, cwd):
                 continue
             messages = []
             turns = db.execute("""
@@ -111,7 +127,7 @@ def codex_topics(home: Path, *, work=False) -> list[Topic]:
     return topics
 
 
-def dsh_topics(home: Path, *, work=False) -> list[Topic]:
+def dsh_topics(home: Path, settings: Settings, *, work=False) -> list[Topic]:
     sessions = home / "sessions"
     paths = sorted(sessions.glob("*/*/session.v4.jsonl.zstd"), key=lambda p: p.stat().st_mtime,
                    reverse=True)
@@ -120,7 +136,7 @@ def dsh_topics(home: Path, *, work=False) -> list[Topic]:
         if not path.resolve().is_relative_to(sessions.resolve()) or not path.stat().st_size:
             continue
         title, messages = "", deque(maxlen=18 if work else 3)
-        answer = ""
+        answer, cwd = "", None
         with zstd.open(path, "rb") as rows:
             for raw in rows:
                 if not raw.endswith(b"\n"):
@@ -131,6 +147,11 @@ def dsh_topics(home: Path, *, work=False) -> list[Topic]:
                 kind, data = row["type"], row.get("data", {})
                 if kind == "session" and (row.get("delegationDepth") or row.get("isSeeded")):
                     break
+                if kind == "session":
+                    cwd = row.get("cwd") or data.get("cwd")
+                    if settings.exclude_dirs and (not cwd or not Path(cwd).is_absolute() or any(
+                            Path(cwd).resolve().is_relative_to(Path(d).resolve()) for d in settings.exclude_dirs)):
+                        break
                 if kind == "session/title":
                     title = excerpt(data["title"], 56)
                 if kind == "user/message" and data.get("source", {}).get("kind") == "user":
@@ -148,7 +169,7 @@ def dsh_topics(home: Path, *, work=False) -> list[Topic]:
                     answer = "" if any(p["type"] == "tool-call" for p in parts) else _user_text(parts)
                 if work and kind == "turn/end" and data["reason"]["kind"] == "completed" and answer and messages:
                     messages.append("助手 " + answer)
-        if title and messages:
+        if title and messages and accessible(settings, title, cwd):
             day = datetime.fromtimestamp(path.stat().st_mtime).date().isoformat()
             text = _task_messages(list(messages), title) if work else list(messages)
             topics.append(Topic("DSH", day, title, text))
@@ -275,15 +296,28 @@ def _interests(sources: tuple[list[Topic], ...], previous: str, interests: str,
 
 
 def memories(query: str, previous: str = "", interests: str = "", *,
-             focus: Subject | None = None, academic=False) -> list[dict]:
+             settings: Settings, focus: Subject | None = None, academic=False) -> list[dict]:
     work = focus == Subject.WORK
-    sources = (codex_topics(Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex"), work=work),
-               dsh_topics(Path(os.environ.get("DSH_HOME") or Path.home() / ".dsh"), work=work))
+    if focus is None and (not keywords(query) or _ACK.fullmatch(query.strip())):
+        return []
+    sources = []
+    if settings.codex_history:
+        sources.append(codex_topics(Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex"),
+                                    settings, work=work))
+    if settings.dsh_history:
+        sources.append(dsh_topics(Path(os.environ.get("DSH_HOME") or Path.home() / ".dsh"),
+                                  settings, work=work))
     if focus is not None:
-        return _interests(sources, previous, interests, focus, academic)
-    terms = _terms(query)
+        return _interests(tuple(sources), previous, interests, focus, academic)
+    return relevant(query, sources)
+
+
+def relevant(query: str, sources) -> list[dict]:
+    terms = keywords(query)
 
     def weight(topic: Topic) -> int:
-        return len(_terms(topic.title + " ".join(topic.messages)) & terms)
+        return len(keywords(topic.title + " ".join(topic.messages)) & terms)
 
-    return [asdict(item) for source in sources for item in sorted(source, key=weight, reverse=True)[:3]]
+    candidates = [item for source in sources for item in source if weight(item) > 0 and
+                  0 <= (date.today() - date.fromisoformat(item.date)).days <= 30]
+    return [asdict(item) for item in sorted(candidates, key=weight, reverse=True)[:3]]

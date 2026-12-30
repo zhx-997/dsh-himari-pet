@@ -256,9 +256,9 @@ class Controller:
 
     def _fill_assistant_menu(self, menu: QMenu) -> None:
         group = QActionGroup(menu)
-        codex = menu.addAction("Codex · Astra 6.3（中等）")
-        codex.setToolTip("使用本机 Codex 账号和额度，参考 Codex 与 DSH 近期对话片段")
-        qwen = menu.addAction("千问 · Qwen4")
+        codex = menu.addAction("Codex")
+        codex.setToolTip("使用本机 Codex 账号和额度。跨会话读取可在记忆与设置中授权。")
+        qwen = menu.addAction("千问 · DSH")
         for action, model in ((codex, "codex"), (qwen, "qwen")):
             action.setCheckable(True)
             group.addAction(action)
@@ -267,23 +267,35 @@ class Controller:
         menu.setToolTipsVisible(True)
         channels = {}
         for channel in Channel:
-            action = menu.addAction(f"{channel} · 每 {channel.period}（轻度）")
+            action = menu.addAction(str(channel))
             description = ("分享艺术、文学、电影和二次元话题" if channel == Channel.LEISURE else
                            "结合近期任务查资料、给建议，留意自选站点公告和国产模型更新。有新发现才提醒")
             action.setToolTip(f"仅 Codex 档启用，{description}")
             action.setCheckable(True)
             action.triggered.connect(lambda checked, key=channel: self._set_proactive(key, checked))
             channels[channel] = action
+        menu.addSeparator()
+        menu.addAction("记忆与设置…", self.open_preferences)
 
         def refresh():
             active = self.settings.chat_model == "codex"
+            codex.setText(f"Codex · {self.settings.codex_model}（{self.settings.effort}）")
             codex.setChecked(active)
             qwen.setChecked(not active)
             for channel, action in channels.items():
+                seconds = self.settings.work_seconds if channel == Channel.WORK else self.settings.leisure_seconds
+                action.setText(f"{channel} · 常规间隔 {seconds//60} 分 {seconds%60:02} 秒")
                 action.setEnabled(active)
                 action.setChecked(active and channel in self.settings.proactive_channels)
         menu.aboutToShow.connect(refresh)
         refresh()
+
+    def open_preferences(self):
+        from .preferences import Preferences
+        panel = getattr(self, "panel", None)
+        dialog = Preferences(self, panel if panel and panel.isVisible() else None)
+        dialog.exec()
+        dialog.deleteLater()
 
     def _select_chat(self, model: str) -> None:
         if model == self.settings.chat_model:
@@ -423,6 +435,10 @@ class Controller:
         self.timer.stop()
         self.voice.stop()
         self.save()
+        for pet in (self.pet, getattr(self, "_parked_pet", None)):
+            if pet is not None:
+                for chat in pet._chats.values():
+                    chat.deactivate()
         if self.pet is not None:
             self.pet.release_model()
             self.pet.close()
@@ -437,8 +453,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--mode", choices=("app", "pet", "live", "preview", "demo"),
                         help="主窗口、桌宠、直播、立绘预览或动作演示")
     parser.add_argument("--check-live", action="store_true", help="离线自检面捕和渲染，不打开摄像头")
+    parser.add_argument("--check-assistant", action="store_true", help="离线检查桃信、记忆索引和语义模型")
     parser.add_argument("--debug", action="store_true", help="记录详细日志")
     args = parser.parse_args(argv)
+    if args.check_assistant:
+        import json
+        import numpy as np
+        from . import notebook
+        from .config import resource_path
+        from .himari_codex import history
+        Settings.load()
+        for filename in ("himari-reply.json", "himari-work.json"):
+            if json.loads(resource_path(filename).read_text("utf-8"))["type"] != "object":
+                raise ValueError(filename)
+        history(conversation=True)
+        notebook.notes()
+        vectors = notebook.encode(["桃信", "项目进度"])
+        if vectors.shape != (2, 512) or not np.isfinite(vectors).all():
+            raise ValueError("检索模型输出异常")
+        return 0
     if args.mode is None:
         args.mode = "app" if sys.platform == "win32" and not args.model and not args.check_live else "pet"
     if args.model:

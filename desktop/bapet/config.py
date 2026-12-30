@@ -1,11 +1,10 @@
-"""Paths, persistent settings and logging setup."""
-
 from __future__ import annotations
 
 import json
 import logging
 import logging.handlers
 import os
+import re
 import sys
 import uuid
 from dataclasses import asdict, dataclass, field, fields
@@ -94,6 +93,22 @@ class Subject(StrEnum):
 
 @dataclass
 class Settings:
+    version: int = 2
+    codex_history: bool = False
+    dsh_history: bool = False
+    share_notes: bool = True
+    allow_projects: list[str] = field(default_factory=list)
+    exclude_dirs: list[str] = field(default_factory=list)
+    codex_model: str = "gpt-6.3-astra"
+    effort: str = "medium"
+    background_effort: str = "low"
+    daily_limit: int = 12
+    leisure_seconds: int = 300
+    work_seconds: int = 450
+    quiet_until: float = 0
+    reactions: bool = True
+    studio_on_start: bool = False
+    sync_folder: str = ""
     size: float = 1.0  # global size multiplier
     movement: str = "float"
     speed: float = 1.0
@@ -113,6 +128,28 @@ class Settings:
     live_size: float = 1.5
 
     def sanitize(self) -> None:
+        if self.version != 2:
+            raise ValueError("请使用支持当前配置版本的程序")
+        for flag in (self.codex_history, self.dsh_history, self.share_notes, self.reactions,
+                     self.studio_on_start):
+            if type(flag) is not bool:
+                raise ValueError("无效的助手开关")
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}", self.codex_model):
+            raise ValueError("请填写有效的 Codex 模型名")
+        if {self.effort, self.background_effort} - {"low", "medium", "high", "xhigh"}:
+            raise ValueError("推理档位无效")
+        if type(self.daily_limit) is not int or not 0 <= self.daily_limit <= 200:
+            raise ValueError("每天的主动请求上限应为 0 到 200")
+        for seconds in (self.leisure_seconds, self.work_seconds):
+            if type(seconds) is not int or not 180 <= seconds <= 86400:
+                raise ValueError("提醒间隔应为 180 到 86400 秒")
+        if not isinstance(self.quiet_until, (int, float)) or not 0 <= self.quiet_until <= 253402300799:
+            raise ValueError("免打扰结束时间无效")
+        for values in (self.allow_projects, self.exclude_dirs):
+            if not isinstance(values, list) or not all(isinstance(v, str) and v.strip() for v in values):
+                raise ValueError("请每行填写一个项目或目录")
+        if any(not Path(v).is_absolute() for v in self.exclude_dirs):
+            raise ValueError("排除目录需要使用绝对路径")
         self.size = min(max(float(self.size), 0.3), 4.0)
         if self.movement not in MOVEMENT_MODES:
             self.movement = "float"
@@ -148,36 +185,26 @@ class Settings:
         path = cls.path()
         if not path.exists():
             return cls()
-        try:
-            raw = json.loads(path.read_text("utf-8"))
-            known = {f.name for f in fields(cls)}
-            values = {k: v for k, v in raw.items() if k in known and k != "pets"}
-            if "proactive_channels" not in raw and raw.get("proactive") is False:
-                values["proactive_channels"] = []
-            settings = cls(**values)
-            pet_fields = {f.name for f in fields(PetState)}
-            for p in raw.get("pets", []):
-                if isinstance(p, dict) and isinstance(p.get("model"), str):
-                    settings.pets.append(PetState(**{k: v for k, v in p.items() if k in pet_fields}))
-            settings.sanitize()
-            return settings
-        except Exception:  # noqa: BLE001 - corrupt file: keep a backup and start fresh
-            log.exception("settings file is corrupt, starting with defaults")
-            try:
-                path.replace(path.with_suffix(".corrupt.json"))
-            except OSError:
-                pass
-            return cls()
+        raw = json.loads(path.read_text("utf-8"))
+        known = {f.name for f in fields(cls)}
+        values = {k: v for k, v in raw.items() if k in known and k != "pets"}
+        if "proactive_channels" not in raw and raw.get("proactive") is False:
+            values["proactive_channels"] = []
+        settings = cls(**values)
+        pet_fields = {f.name for f in fields(PetState)}
+        for p in raw.get("pets", []):
+            if isinstance(p, dict) and isinstance(p.get("model"), str):
+                settings.pets.append(PetState(**{k: v for k, v in p.items() if k in pet_fields}))
+        settings.sanitize()
+        return settings
 
     def save(self) -> None:
         path = self.path()
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(asdict(self), indent=2), "utf-8")
-            tmp.replace(path)
-        except OSError:
-            log.exception("could not save settings")
+        self.sanitize()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(asdict(self), ensure_ascii=False, indent=2), "utf-8")
+        tmp.replace(path)
 
 
 # --------------------------------------------------------------------------- logging

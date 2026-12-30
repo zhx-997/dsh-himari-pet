@@ -7,8 +7,6 @@ const { createRequire } = require('node:module');
 const { parseArgs } = require('node:util');
 
 const packageName = '@dsh-local/himari-pet-bridge';
-const providerId = 'himari-qwen';
-const modelId = 'Qwen4-35B-A3B';
 const appVersion = '0.2.2-rc.1';
 const profileName = 'himari';
 const root = path.resolve(__dirname, '..');
@@ -20,8 +18,15 @@ const storage = path.join(dshHome, 'himari-pet');
 const options = parseArgs({ options: {
     'provider-patch': { type: 'string' },
     'dsh-executable': { type: 'string' },
+    'provider': { type: 'string', default: 'himari-qwen' },
+    'model': { type: 'string', default: 'Qwen4-35B-A3B' },
+    'effort': { type: 'string', default: 'xhigh' },
+    'endpoint': { type: 'string' },
     help: { type: 'boolean', short: 'h' },
 } }).values;
+const { provider: providerId, model: modelId, effort: reasoningEffort } = options;
+if (!/^[a-zA-Z0-9][\w-]{0,63}$/.test(providerId) || !/^[a-zA-Z0-9][\w./-]{0,119}$/.test(modelId)
+    || !['low','medium','high','xhigh'].includes(reasoningEffort)) throw new Error('模型或推理档位无效');
 const executable = path.resolve(options['dsh-executable'] ?? path.join(dshHome, 'desktop-app', appVersion, 'DeepSeek Harness.exe'));
 const runtime = path.join(path.dirname(executable), 'resources', 'app.asar', 'dsh', 'node_modules', '@deepseek-ai');
 const entry = path.join(runtime, 'dsh-desktop-host', 'lib', 'cli.js');
@@ -65,23 +70,23 @@ function findRoute(yaml, file) {
     const provider = candidates.findLast(row => row?.id === 'llm-pi-ai' && row.config?.providers?.[providerId]);
     const route = provider?.config?.providers?.[providerId];
     const model = route?.models?.find(entry => entry.id === modelId);
-    if (!model || typeof route.baseURL !== 'string' || route.api !== 'openai-completions' ||
+    if (!model || !URL.canParse(route.baseURL) || route.api !== 'openai-completions' ||
         typeof route.apiKeyEnv !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(route.apiKeyEnv)) {
-        throw new Error('请在 DSH 的 himari-qwen 配置中填写模型、HTTPS 服务地址和 apiKeyEnv 凭据名称。');
+        throw new Error('请先在 DSH 中配置相应服务、模型和凭据环境变量。');
     }
-    if (!URL.canParse(route.baseURL)) throw new Error('千问服务地址格式不正确。');
-    const endpoint = new URL(route.baseURL);
-    if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password ||
-        endpoint.search || endpoint.hash || endpoint.hostname.endsWith('.invalid')) {
-        throw new Error('请填写实际使用的 HTTPS 地址，密钥单独保存在 DSH 或环境变量里。');
+    const url = new URL(route.baseURL);
+    const baseURL = url.href.replace(/\/$/, '');
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
+        url.hostname.endsWith('.invalid') ||
+        (options.endpoint && baseURL !== new URL(options.endpoint).href.replace(/\/$/, ''))) {
+        throw new Error('服务地址需要与 DSH 已配置的 HTTPS 地址一致。');
     }
-    const baseURL = endpoint.href.replace(/\/$/, '');
     const modelOptions = ownFields(model, ['contextWindow', 'maxTokens', 'input']);
-    modelOptions.reasoningEfforts = { ...model.reasoningEfforts, xhigh: 'xhigh' };
+    modelOptions.reasoningEfforts = { ...model.reasoningEfforts, [reasoningEffort]: reasoningEffort };
     modelOptions.compat = { thinkingFormat: 'openai', supportsReasoningEffort: true };
     const routeOptions = ownFields(route, ['defaultContextWindow', 'defaultMaxTokens', 'retryPolicy']);
     return {
-        displayName: '日鞠 · 千问', api: 'openai-completions', baseURL, apiKeyEnv: route.apiKeyEnv,
+        displayName: providerId, api: 'openai-completions', baseURL, apiKeyEnv: route.apiKeyEnv,
         ...routeOptions,
         models: [{ id: modelId, name: modelId, ...modelOptions }],
     };
@@ -133,7 +138,7 @@ function installProfile() {
     });
 
     const defaults = patch.contents.items.find(row => row.get?.('id') === 'agent-default-model');
-    const defaultConfig = { provider: providerId, model: modelId, reasoningEffort: 'xhigh' };
+    const defaultConfig = { provider: providerId, model: modelId, reasoningEffort };
     if (defaults) defaults.set('config', patch.createNode(defaultConfig));
     else patch.contents.add(patch.createNode({ id: 'agent-default-model', config: defaultConfig }));
 
@@ -152,11 +157,14 @@ function installProfile() {
     if (!rows.some(row => row.id === 'himari-pet-bridge') || !rows.some(row => row.id === 'preset-himari')) {
         throw new Error('DSH 没有读到日鞠插件或专用预设。');
     }
-    console.log('日鞠插件已登记。启动桌宠并双击日鞠即可连接。');
+    fs.mkdirSync(storage, { recursive: true });
+    writeAtomic(path.join(storage, 'selection.json'), JSON.stringify(defaultConfig));
+    writeAtomic(path.join(storage, 'executable.json'), JSON.stringify({ executable }));
+    console.log('日鞠插件已登记。重启对应的 DSH 后台后生效。');
 }
 
 if (options.help) {
-    console.log('用法：node scripts/install-dsh.cjs [--provider-patch DSH配置文件] [--dsh-executable DSH程序路径]');
+    console.log('node scripts/install-dsh.cjs [--provider-patch 配置文件] [--dsh-executable 程序路径] [--provider 服务名] [--model 模型] [--effort 档位] [--endpoint HTTPS地址]');
 } else if (process.platform !== 'win32' || !fs.existsSync(executable)) {
     throw new Error(`请先安装并打开一次 Windows 版 DeepSeek Harness ${appVersion}。`);
 } else if (fs.realpathSync(process.execPath).toLowerCase() !== fs.realpathSync(executable).toLowerCase()) {

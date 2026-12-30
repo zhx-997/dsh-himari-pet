@@ -2,6 +2,11 @@
 setlocal
 chcp 65001 >nul
 pushd "%~dp0"
+if exist "updates\Himari-release.json" (
+    pwsh -NoProfile -File "scripts\install_windows.ps1" -Launch
+    if errorlevel 1 exit /b 1
+    goto done
+)
 if exist "dist\明星日鞠EE\明星日鞠EE.exe" (
     start "" "dist\明星日鞠EE\明星日鞠EE.exe" %*
     goto done

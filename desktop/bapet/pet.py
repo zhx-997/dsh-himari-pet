@@ -1,10 +1,10 @@
-"""A single desktop pet: translucent frameless window, behavior state machine, rendering."""
-
 from __future__ import annotations
 
 import logging
 import math
 import random
+import re
+import time
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -72,6 +72,10 @@ class Pet(QWidget):
         self._notice.opened.connect(self.open_notice)
         self._chat: HimariChat | None = None
         self._chats: dict[str, HimariChat] = {}
+        self._cue = None
+        self._last_cue = ("", 0.)
+        self._next_render = 0.
+        self._local_notice = False
         self._click_timer = QTimer(self)
         self._click_timer.setSingleShot(True)
         self._click_timer.timeout.connect(self._say_line)
@@ -167,6 +171,7 @@ class Pet(QWidget):
             self.update()
 
     def release_model(self) -> None:
+        self._cue = None
         self.proactive.stop()
         self.gestures = None
         if self._acquired is not None:
@@ -214,6 +219,35 @@ class Pet(QWidget):
             self._go_idle()
         self.target_yaw = 0.
         self.gestures.begin(name)
+
+    def express(self, emotion, intensity):
+        if not self.controller.settings.reactions or self.gestures is None or not self.isVisible():
+            return
+        if intensity == -1:
+            cues = (("关心", "安静|陪您|别担心|辛苦"), ("发现", "发现|找到|解决|原来"),
+                    ("开心", "呵呵|开心|太好|哈哈"), ("问候", "早上好|欢迎|在哦"), ("好奇", "？"))
+            emotion = next((label for label, pattern in cues if re.search(pattern, emotion)), "平静")
+            intensity = 1
+        key = {"思考": "think", "关心": "tuck", "发现": "idea", "开心": "giggle",
+               "问候": "wave", "好奇": "peek"}.get(emotion)
+        now = time.monotonic()
+        if (key not in self.gestures.actions or not intensity or
+                (self._last_cue[0] == key and now - self._last_cue[1] < 20)):
+            return
+        self._cue = (key, intensity, now + (9 if intensity == 2 else 6))
+
+    def _play_cue(self, now):
+        if not self._cue:
+            return
+        key, level, until = self._cue
+        if now > until or not self.controller.settings.reactions:
+            self._cue = None
+        elif (self.mode == "idle" and not self.gestures.active and self._press_pos is None
+              and not self._dragging and not QApplication.activePopupWidget()
+              and now - self._last_cue[1] >= (1 if level == 2 else 3)):
+            self.play_gesture(key)
+            self._last_cue = key, now
+            self._cue = None
 
     def _pose(self) -> tuple[np.ndarray, dict]:
         model = self.lm.model
@@ -355,6 +389,7 @@ class Pet(QWidget):
         speed_px = WALK_SPEED * ppu * s.speed
 
         if self.gestures is not None:
+            self._play_cue(time.monotonic())
             can_start = (self.isVisible() and self.mode == "idle" and self.idle_time >= 1.3
                          and abs(self.yaw) < .06 and self._press_pos is None
                          and not (chatting or reading or self._click_timer.isActive())
@@ -434,9 +469,13 @@ class Pet(QWidget):
 
         self._compute_frame()
         self._apply_geometry()
-        if self.isVisible():
+        calm = (self.mode == "idle" and self.fade >= 1 and abs(diff) < .01 and not self._dragging
+                and not self.underMouse() and not (self.gestures and self.gestures.active))
+        now = time.monotonic()
+        self._mask_age += dt
+        if self.isVisible() and (not calm or now >= self._next_render):
+            self._next_render = now + (1/12 if calm else 0)
             self._render()
-            self._mask_age += dt
             if self._mask_age >= MASK_INTERVAL and not self._dragging:
                 self._update_mask()
 
@@ -557,6 +596,9 @@ class Pet(QWidget):
                 self._notice.hide()
             self.controller.voice.say(line)
 
+    def chat_busy(self):
+        return self._chat is not None and (self._chat.busy() or self._chat.isVisible())
+
     def ready_for_message(self) -> bool:
         return (self.mode in ("idle", "walk") and not self.controller.paused
                 and not (self.gestures and self.gestures.active)
@@ -564,7 +606,7 @@ class Pet(QWidget):
                 and not self.controller.voice.player.isPlaying()
                 and not self._notice.expanded
                 and (self._bubble is None or not self._bubble.isVisible())
-                and (self._chat is None or not self._chat.busy()))
+                and not self.chat_busy())
 
     def _place_notice(self) -> None:
         if not self._notice.message:
@@ -578,18 +620,22 @@ class Pet(QWidget):
             self._notice.show()
 
     def clear_notice(self) -> None:
+        self._local_notice = False
         self._notice.dismiss()
         self._notice.present("", expand=False)
 
     def open_notice(self) -> None:
         if self._bubble is not None:
             self._bubble.take_context()
-        self.open_chat()
+        context = "" if self._local_notice else self._notice.message
+        self.clear_notice()
+        self.open_chat(context)
 
-    def announce(self, message: str, *, expand: bool = True) -> None:
+    def announce(self, message: str, *, expand: bool = True, local: bool = False) -> None:
+        self._local_notice = local
         self._notice.present(message, expand=expand)
         self._place_notice()
-        if self._chat is not None:
+        if self._chat is not None and not local:
             self._chat.refresh_announcement()
 
     def switch_chat(self) -> None:
@@ -681,19 +727,21 @@ class Pet(QWidget):
             self.react()
             self.open_chat()
 
-    def open_chat(self) -> None:
+    def open_chat(self, quote="") -> None:
         self._click_timer.stop()
         self._press_pos = None
         if self._bubble is not None:
             self._bubble.dismiss()
         if self._chat is None:
             model = self.controller.settings.chat_model
-            self._chat = HimariChat(self, model)
+            self._chat = HimariChat(self, model, self.controller.settings)
+            self._chat.reaction.connect(self.express)
+            self._chat.changed.connect(self.proactive.restart)
             self._chats[model] = self._chat
             if model == "codex":
                 self._chat.answered.connect(self.clear_notice)
         context = self._bubble.take_context() if self._bubble is not None else ""
-        self._chat.show_near(self._area_above_input(), context)
+        self._chat.show_near(self._area_above_input(), quote or context)
         if self._chat.model == "codex":
             himari_codex.mark_read()
             self.clear_notice()

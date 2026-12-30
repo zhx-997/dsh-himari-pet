@@ -4,7 +4,7 @@
 
 | 轮椅桌宠 | 键鼠联动 | 桃信 |
 |:---:|:---:|:---:|
-| [![挥手和裹毯子](docs/media/pet.webp)](docs/media/Himari-Gestures.mp4) | [![打字和操作鼠标](docs/media/hands.webp)](HimariLive/Himari-Hands.mp4) | [<img src="https://zhx-997.github.io/figures/momotalk.png" width="330" alt="桃信聊天窗口，示例对话">](#桃信) |
+| [![挥手和裹毯子](docs/media/pet.webp)](docs/media/Himari-Gestures.mp4) | [![打字和操作鼠标](docs/media/hands.webp)](HimariLive/Himari-Hands.mp4) | 双击桌宠，接着气泡里的话聊天。<br><br>在[记忆与项目](#记忆与项目)中编辑约定、跟踪项目或设置免打扰。 |
 | [待机动作 · 34 秒](docs/media/Himari-Gestures.mp4) | [键鼠切换 · 10 秒](HimariLive/Himari-Hands.mp4) | [会话与模型切换](#桃信) |
 
 ## 软件架构
@@ -54,11 +54,21 @@ py -3.14 --version
 pwsh -File .\desktop\scripts\build_windows.ps1
 ```
 
-构建完成后运行主程序。首次启动时，主窗口与轮椅桌宠同时显示。部署时保留整个 `明星日鞠EE` 目录，程序从同目录的 `_internal` 加载运行库和模型。
+构建脚本还会[下载并校验](desktop/scripts/prepare_memory.ps1)固定版本的 BGE 中文检索模型和分词器。运行时在本机做语义检索。首次启动时，主窗口与轮椅桌宠同时显示，点击「直播工作台」后加载键鼠联动和面捕。部署时保留整个 `明星日鞠EE` 目录。
 
 ```powershell
 & '.\desktop\dist\明星日鞠EE\明星日鞠EE.exe'
 ```
+
+### Windows 更新包
+
+为其他设备打包时，在构建命令后加 `-Distribution` 排除本地语音包，再运行以下命令生成 ZIP 和校验清单。
+
+```powershell
+pwsh -File desktop/scripts/package_windows.ps1 -ApplicationDirectory "desktop/dist/明星日鞠EE" -OutputDirectory work/package
+```
+
+完整解压 ZIP 后即可启动。使用源码目录内的启动器更新时，将同一可信来源的 ZIP 和 `Himari-release.json` 放进 `desktop/updates`，双击 `desktop/启动日鞠.cmd`。启动器需要 PowerShell 7，会检查版本、核对 SHA-256、解压到独立目录并执行助手自检。自检通过后启用新版本，保留原目录。请只放入可信的更新包，启动器会执行其中的程序。
 
 ## 桌宠交互与动作
 
@@ -78,25 +88,44 @@ pwsh -File .\desktop\scripts\build_windows.ps1
 
 ### 桃信
 
-在主窗口或右键菜单的「桃信模型」中选择后端。两种后端分别保存会话，切换时各自保留本次运行中未发送的草稿。桌宠、面捕和键鼠联动均可独立运行。
+在主窗口或右键菜单的「桃信模型」中选择后端。两种后端分别保存对话和草稿，重启后可以继续编辑。Codex 将引用的台词和对应的问题一起保存，取最近至多 48 条手动对话记录，按文字预算裁剪。主动消息单独处理。等待回复和收到消息时，桌宠可根据语气做出托腮、歪头、裹毯等动作。
 
 | 后端 | 接入条件 | 发送给模型服务的内容 |
 |---|---|---|
-| 千问（默认） | 安装 Node.js 与 Windows 版 DeepSeek Harness（DSH），按[插件说明](dsh-plugin/README.md)配置支持 `Qwen4-35B-A3B` 的服务，执行 `node scripts/install-dsh.cjs`。 | 当前消息、角色设定和必要的对话上下文。工具操作需要确认时，桃信显示「允许一次」和「拒绝」。 |
-| Codex | 安装并登录 Codex CLI，账号需要 `gpt-6.3-astra` 调用权限。 | 当前消息、近期桃信对话，以及从本机 Codex 和 DSH 近期会话中选取的片段。[筛选逻辑](desktop/bapet/himari_memory.py)过滤常见凭据、联系方式与路径。 |
+| 千问（默认） | 安装 Node.js 和 Windows 版 DeepSeek Harness（DSH），按[插件说明](dsh-plugin/README.md)配置模型，在「记忆与设置 → 千问服务」登记插件。 | 当前消息、角色设定、对话上下文和启用共享后选中的记录。工具操作需要确认时，桃信显示「允许一次」和「拒绝」。 |
+| Codex | 安装并登录 Codex CLI，在「模型与提醒」选择账号可用的模型和推理档位。 | 当前消息、近期桃信对话和启用共享后选中的记录。可单独授权参考其他 Codex 和 DSH 会话。 |
 
-**Codex 的主动消息会消耗账号额度。** 新安装时两类提醒默认勾选，切换到 Codex 后生效。「生活与二次元」每 5 分钟检查一次，「工作」每 7 分 30 秒检查一次，合计每小时最多安排 20 次主动请求。未显示提醒的请求也可能消耗额度。
+### 记忆与项目
 
-在「桃信模型」中取消两项勾选可停止定时请求。切回千问或关闭桌宠也会暂停主动消息。**关闭定时请求后，手动使用 Codex 仍会选取近期会话片段。**
+在主窗口点「记忆与项目」，或从「桃信模型 → 记忆与设置」进入。可以创建、编辑和删除偏好、经历、约定和项目，设置提醒和失效时间。项目可以指定一个本地结果文件。程序只检查文件修改时间，检测到变化后提醒。暂停、已完成、已取消或过期的记录会退出检索和提醒。
+
+| 桃信输入示例 | 本地操作 |
+|---|---|
+| `记住 偏好 称呼=老师` | 保存称呼，用相同标题可以更新内容 |
+| `项目 桌宠：等待中，等键鼠测试完成` | 创建或更新项目进度 |
+| `项目 桌宠：已完成` | 完成项目并停止该条目的提醒 |
+| `暂停提醒 45分钟`、`恢复提醒` | 设置或结束免打扰 |
+
+共享记忆默认开启。SQLite 全文索引和本地语义模型筛选匹配的记录，随问题发给当前模型。工作查询可以使用正在跟进的项目。在「记忆范围」关闭共享后停止添加这些记录，已发送的信息仍可能留在原对话中。
+
+**读取其他 Codex 和 DSH 会话的权限默认关闭。** 可分别授权并限制标题关键词、排除目录。指定排除目录后，无法确认工作目录的会话也会跳过。手动聊天最多附加 3 个有关键词重合的近期会话片段。[会话筛选](desktop/bapet/himari_memory.py)会过滤常见凭据、联系方式和路径。
+
+「同步到文件夹」会将共享记忆、删除记录和部分提醒、动作及启动设置写为明文 JSON。请使用私人目录，在两端依次操作，同一条目以修改时间较新的版本为准。聊天、草稿、凭据、授权和监测路径各自保留在本机。
+
+### 主动消息
+
+**Codex 主动请求会使用账号额度，默认每天最多 12 次。** 两类提醒在新配置中默认勾选，切到 Codex 后生效。生活和工作常规间隔分别为 5 分钟和 7 分 30 秒。持续操作电脑、离开、全屏演示、聊天或免打扰时会推迟请求，连续未读会延长间隔。已发出但没有显示气泡的请求也可能消耗额度。
+
+在「模型与提醒」可更改间隔或将每日上限设为 0，停止主动请求。切换到千问也会暂停 Codex 主动请求。手动聊天、外部会话授权和本地到期提醒分别管理。
 
 <details>
 <summary>提醒规则与本地存储</summary>
 
-生活和二次元提醒从最近 30 天的候选会话中选题，工作提醒主要使用最近 7 天的任务。主动请求可以搜索网页。设置本地环境变量 `HIMARI_NOTICE_DOMAIN` 后，工作提醒可查询指定公开站点的公告，查询时会将域名传给 Codex。未设置时跳过站点查询。
+授权参考外部会话后，生活和二次元提醒从最近 30 天的候选会话中选题，工作提醒主要使用最近 7 天的任务。主动请求可以搜索网页。设置本地环境变量 `HIMARI_NOTICE_DOMAIN` 后，工作提醒可查询指定公开站点的公告，查询时会将域名传给 Codex。未设置时跳过站点查询。
 
 同时到期时优先显示工作提醒。气泡在 45 秒后收成信封，单击信封重新展开，单击气泡打开桃信。带来源的消息可在桃信中查看原文。
 
-DSH 管理千问的会话和工作区记忆。Codex 对话保存在 `%LOCALAPPDATA%\DSHHimariPet\桃信\codex.sqlite`，应用日志位于 `%LOCALAPPDATA%\DSHHimariPet\logs`。
+DSH 管理千问的会话和工作区记忆。Codex 对话保存在 `%LOCALAPPDATA%\DSHHimariPet\桃信\codex.sqlite`，同目录的 `notebook.sqlite` 保存共享记忆、草稿和请求统计。应用日志位于 `%LOCALAPPDATA%\DSHHimariPet\logs`。
 
 </details>
 
@@ -120,13 +149,13 @@ $check = Start-Process -FilePath $app -ArgumentList '--check-live','--mode','dem
 $check.ExitCode
 ```
 
-以下命令运行 25 项 Python 测试和 3 项 Node.js 测试，覆盖模型动作、键鼠切换、台词、聊天排版、桌面提醒和工作台姿态。Python 测试使用构建环境，姿态测试需要 Node.js。
+使用 `--check-assistant` 可以离线检查助手数据库和语义模型。以下命令使用构建环境运行 40 项 Python 测试和 6 项 Node.js 测试，覆盖记忆检索、同步、草稿、模型动作、台词、窗口布局、提醒、工作台姿态与插件。
 
 ```powershell
 $env:PYTHONPATH = "$PWD\desktop;$PWD"
 $env:HIMARI_TEST_SCRATCH = (New-Item -ItemType Directory -Force .\work\tests).FullName
-& .\desktop\.venv\Scripts\python.exe -B -m unittest desktop.tests.test_gestures desktop.tests.test_desk_input desktop.tests.test_dialogue desktop.tests.test_chat_layout desktop.tests.test_desktop_notice
-node --test desktop/tests/test_posture.cjs
+& .\desktop\.venv\Scripts\python.exe -B -m unittest desktop.tests.test_gestures desktop.tests.test_desk_input desktop.tests.test_dialogue desktop.tests.test_chat_layout desktop.tests.test_desktop_notice desktop.tests.test_memory
+node --test desktop/tests/test_posture.cjs dsh-plugin/test-chat.mjs
 ```
 
 ## 源码和许可

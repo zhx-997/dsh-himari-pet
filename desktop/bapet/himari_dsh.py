@@ -49,9 +49,14 @@ def _start_background(dsh_home: Path) -> None:
     installed_plugin = profile / "node_modules" / "@dsh-local" / "himari-pet-bridge" / "index.mjs"
     if not (profile / "cordis.patch.yml").is_file() or not installed_plugin.is_file():
         raise DshUnavailable("这台电脑还没有配置日鞠的 DSH 后台连接")
-    install = dsh_home / "desktop-app" / "0.2.2-rc.1"
-    executable = install / "DeepSeek Harness.exe"
-    archive = install / "resources" / "app.asar"
+    registered = dsh_home / "himari-pet" / "executable.json"
+    if registered.is_file():
+        executable = Path(json.loads(registered.read_text("utf-8"))["executable"])
+    else:
+        executable = dsh_home / "desktop-app" / "0.2.2-rc.1" / "DeepSeek Harness.exe"
+    if not executable.is_absolute() or executable.name.lower() != "deepseek harness.exe":
+        raise DshUnavailable("请重新登记 DSH 程序位置")
+    archive = executable.parent / "resources" / "app.asar"
     if not executable.is_file() or not archive.is_file():
         raise DshUnavailable("找不到已配置的 DSH 版本，无法启动日鞠的后台连接")
     entry = archive / "dsh" / "node_modules" / "@deepseek-ai" / "dsh-desktop-host" / "lib" / "cli.js"

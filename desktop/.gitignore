@@ -1,5 +1,6 @@
 /.venv/
 /build/
 /dist/
+/updates/
 *.pyc
 __pycache__/

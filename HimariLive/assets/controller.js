@@ -279,13 +279,15 @@ function advance(t,fromCapture=false){
   value=mode==='live'?driver.read(t,dt,opts):mode==='test'?Motion.rehearsal(t-testStart):Motion.rest();
   posture.apply(value,t,dt,mode,deskMode()==='follow'?desk:null);
   const needsCanvas=(!document.hidden||toggle.checked);
-  if(needsCanvas&&t-lastDraw>=(rig.gpu ? .015 : .039)){
+  const resting=mode==='idle'&&deskMode()!=='follow';
+  const drawPeriod=resting ? .080 : document.hidden ? .049 : rig.gpu ? .015 : .039;
+  if(needsCanvas&&t-lastDraw>=drawPeriod){
     rig.render(value,t,opts.zoom,skin,desk);lastDraw=t;
   }
   if(t-lastPose>=(mode==='idle'&&!broadcasting&&deskMode()!=='follow' ? .21 : .031)){
     lastPose=t;send(value);
   }
-  if(toggle.checked&&t-lastDesktop>.049){
+  if(toggle.checked&&t-lastDesktop>=.049&&lastDraw>lastDesktop){
     lastDesktop=t;desktop(true);
   }
   if(!document.hidden)display(t);

@@ -90,6 +90,8 @@ def select_menu(hwnd, down, sub=None):
 
 def exercise(controller):
     panel = controller.panel
+    assert panel.view is None
+    panel.launch.click()
 
     def js(script):
         result = []

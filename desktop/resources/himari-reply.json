@@ -2,8 +2,10 @@
   "type": "object",
   "properties": {
     "message": {"type": "string"},
-    "source": {"type": "string"}
+    "source": {"type": "string"},
+    "emotion": {"type": "string", "enum": ["平静","思考","开心","好奇","发现","关心","问候"]},
+    "intensity": {"type": "integer", "enum": [0,1,2]}
   },
-  "required": ["message", "source"],
+  "required": ["message", "source", "emotion", "intensity"],
   "additionalProperties": false
 }
